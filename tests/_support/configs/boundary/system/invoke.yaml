@@ -1,0 +1,6 @@
+run:
+  echo: false
+  pty: false
+test_values:
+  level: "system"
+  priority: 1

@@ -1,0 +1,7 @@
+run:
+  echo: false
+  dry: false
+test_values:
+  level: "project"
+  priority: 3
+  project_specific: true
