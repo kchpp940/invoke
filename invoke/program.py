@@ -4,7 +4,7 @@ import json
 import os
 import sys
 import textwrap
-from importlib import import_module  # buffalo buffalo
+from importlib import import_module
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -20,6 +20,7 @@ from . import Collection, Config, Executor, FilesystemLoader
 from .completion.complete import complete, print_completion_script
 from .exceptions import CollectionNotFound, Exit, ParseError, UnexpectedExit
 from .parser import Argument, Parser, ParserContext
+from .plan import EnvironmentComparator, PlanManager, format_diff_report
 from .terminals import pty_size
 from .util import debug, enable_logging, helpline
 
@@ -146,6 +147,38 @@ class Program:
                 kind=bool,
                 default=False,
                 help="Enable creation of .pyc files.",
+            ),
+            Argument(
+                names=("record",),
+                kind=bool,
+                default=False,
+                help="Record this execution for later use as a plan.",
+            ),
+            Argument(
+                names=("save-plan",),
+                default=None,
+                help="Save the current execution as a plan with given name.",
+            ),
+            Argument(
+                names=("plan",),
+                default=None,
+                help="Execute a previously saved plan by name.",
+            ),
+            Argument(
+                names=("list-plans",),
+                kind=bool,
+                default=False,
+                help="List all saved execution plans.",
+            ),
+            Argument(
+                names=("diff-plan",),
+                default=None,
+                help="Show environment differences between current and a saved plan.",
+            ),
+            Argument(
+                names=("plan-desc",),
+                default="",
+                help="Description for the plan being saved (use with --save-plan).",
             ),
         ]
 
@@ -495,13 +528,22 @@ class Program:
         """
         halp = self.args.help.value
 
-        # Core (no value given) --help output (only when bundled namespace)
+        if self.args["list-plans"].value:
+            self._list_saved_plans()
+            raise Exit
+
+        if self.args["diff-plan"].value is not None:
+            self._diff_plan(self.args["diff-plan"].value)
+            raise Exit
+
+        if self.args.plan.value is not None:
+            self._load_tasks_from_plan(self.args.plan.value)
+
         if halp is True:
             debug("Saw bare --help, printing help & exiting")
             self.print_help()
             raise Exit
 
-        # Print per-task help, if necessary
         if halp:
             if halp in self.parser.contexts:
                 msg = "Saw --help <taskname>, printing per-task help & exiting"
@@ -509,16 +551,12 @@ class Program:
                 self.print_task_help(halp)
                 raise Exit
             else:
-                # TODO: feels real dumb to factor this out of Parser, but...we
-                # should?
                 raise ParseError("No idea what '{}' is!".format(halp))
 
-        # Print discovered tasks if necessary
-        list_root = self.args.list.value  # will be True or string
+        list_root = self.args.list.value
         self.list_format = self.args["list-format"].value
         self.list_depth = self.args["list-depth"].value
         if list_root:
-            # Not just --list, but --list some-root - do moar work
             if isinstance(list_root, str):
                 self.list_root = list_root
                 try:
@@ -530,24 +568,60 @@ class Program:
             self.list_tasks()
             raise Exit
 
-        # Print completion helpers if necessary
         if self.args.complete.value:
             complete(
                 names=self.binary_names,
                 core=self.core,
                 initial_context=self.initial_context,
                 collection=self.collection,
-                # NOTE: can't reuse self.parser as it has likely been mutated
-                # between when it was set and now.
                 parser=self._make_parser(),
             )
 
-        # Fallback behavior if no tasks were given & no default specified
-        # (mostly a subroutine for overriding purposes)
-        # NOTE: when there is a default task, Executor will select it when no
-        # tasks were found in CLI parsing.
         if not self.tasks and not self.collection.default:
             self.no_tasks_given()
+
+    def _list_saved_plans(self) -> None:
+        plan_manager = PlanManager(self.config)
+        plans = plan_manager.list_plans()
+        if not plans:
+            print("No saved execution plans found.")
+            return
+        print("Saved execution plans:")
+        for name in plans:
+            plan = plan_manager.load_plan(name)
+            if plan:
+                desc = plan.description[:50] if plan.description else "(no description)"
+                print(f"  {name} - {desc}")
+                print(f"    Created: {plan.created_at}")
+
+    def _diff_plan(self, plan_name: str) -> None:
+        plan_manager = PlanManager(self.config)
+        plan = plan_manager.load_plan(plan_name)
+        if plan is None:
+            raise Exit("Execution plan '{}' not found!".format(plan_name))
+
+        differences = EnvironmentComparator.compare_plan_with_current(
+            plan, self.config
+        )
+        print(format_diff_report(differences))
+
+    def _load_tasks_from_plan(self, plan_name: str) -> None:
+        plan_manager = PlanManager(self.config)
+        plan = plan_manager.load_plan(plan_name)
+        if plan is None:
+            raise Exit("Execution plan '{}' not found!".format(plan_name))
+
+        debug("Loading tasks from plan: {}".format(plan_name))
+        from .parser import ParseResult, ParserContext
+
+        self.tasks = []
+        for task_data in plan.tasks:
+            name = task_data.get("called_as", task_data.get("name"))
+            kwargs = task_data.get("kwargs", {})
+            if name in self.collection.tasks:
+                task_spec = (name, kwargs)
+                self.tasks.append(task_spec)
+                debug(f"  Added task from plan: {name} with kwargs={kwargs}")
 
     def no_tasks_given(self) -> None:
         debug(
@@ -569,18 +643,43 @@ class Program:
 
         .. versionadded:: 1.0
         """
+        from .plan import ExecutionRecorder
+
         klass = self.executor_class
         config_path = self.config.tasks.executor_class
         if config_path is not None:
-            # TODO: why the heck is this not builtin to importlib?
             module_path, _, class_name = config_path.rpartition(".")
-            # TODO: worth trying to wrap both of these and raising ImportError
-            # for cases where module exists but class name does not? More
-            # "normal" but also its own possible source of bugs/confusion...
             module = import_module(module_path)
             klass = getattr(module, class_name)
-        executor = klass(self.collection, self.config, self.core)
+
+        should_record = (
+            self.args.record.value
+            or self.args["save-plan"].value is not None
+        )
+        recorder = None
+        if should_record:
+            recorder = ExecutionRecorder(self.config)
+            debug("Execution recording enabled")
+
+        if recorder is not None:
+            executor = klass(self.collection, self.config, self.core, recorder=recorder)
+        else:
+            executor = klass(self.collection, self.config, self.core)
         executor.execute(*self.tasks)
+
+        if recorder is not None and recorder.was_successful():
+            save_plan_name = self.args["save-plan"].value
+            if save_plan_name is not None:
+                description = self.args["plan-desc"].value or ""
+                plan = recorder.save_as_plan(
+                    name=save_plan_name,
+                    original_args=self.argv,
+                    description=description,
+                )
+                print("Saved execution plan: {}".format(plan.name))
+                print("Use `inv --plan {}` to replay this execution.".format(plan.name))
+            elif self.args.record.value:
+                debug("Execution recorded but not saved (use --save-plan to persist)")
 
     def normalize_argv(self, argv: Optional[List[str]]) -> None:
         """

@@ -7,6 +7,7 @@ from .util import debug
 
 if TYPE_CHECKING:
     from .collection import Collection
+    from .plan import ExecutionRecorder
     from .runners import Result
 
 
@@ -25,6 +26,7 @@ class Executor:
         collection: "Collection",
         config: Optional["Config"] = None,
         core: Optional["ParseResult"] = None,
+        recorder: Optional["ExecutionRecorder"] = None,
     ) -> None:
         """
         Initialize executor with handles to necessary data structures.
@@ -41,6 +43,10 @@ class Executor:
             An optional `.ParseResult` holding parsed core program arguments.
             Defaults to ``None``.
 
+        :param recorder:
+            An optional `.ExecutionRecorder` for recording task execution details.
+            Defaults to ``None``.
+
         .. versionchanged:: 3.0
             The ``core`` attribute now defaults to an 'empty' `.ParseResult` if
             ``None`` was given.
@@ -48,6 +54,7 @@ class Executor:
         self.collection = collection
         self.config = config if config is not None else Config()
         self.core = core if core is not None else ParseResult()
+        self.recorder = recorder
 
     def execute(
         self, *tasks: Union[str, Tuple[str, Dict[str, Any]], ParserContext]
@@ -118,12 +125,23 @@ class Executor:
         calls = self.dedupe(expanded) if dedupe else expanded
         # Execute
         results = {}
+        executed_tasks: List[str] = []
         # TODO: maybe clone initial config here? Probably not necessary,
         # especially given Executor is not designed to execute() >1 time at the
         # moment...
         for call in calls:
             autoprint = call in direct and call.autoprint
             debug("Executing {!r}".format(call))
+            # Record task start if recorder is enabled
+            if self.recorder is not None:
+                deps = list(executed_tasks)
+                self.recorder.start_task(
+                    task=call.task,
+                    called_as=call.called_as or call.task.name,
+                    args=call.args,
+                    kwargs=call.kwargs,
+                    dependencies=deps,
+                )
             # Hand in reference to our config, which will preserve user
             # modifications across the lifetime of the session.
             config = self.config
@@ -140,9 +158,21 @@ class Executor:
             # being parameterized), handing in this config for use there.
             context = call.make_context(config, core_parse_result=self.core)
             args = (context, *call.args)
-            result = call.task(*args, **call.kwargs)
+            exit_status = 0
+            try:
+                result = call.task(*args, **call.kwargs)
+            except Exception:
+                exit_status = 1
+                raise
+            finally:
+                # Record task end if recorder is enabled
+                if self.recorder is not None:
+                    self.recorder.end_task(exit_status=exit_status)
             if autoprint:
                 print(result)
+            # Track executed tasks for dependency recording
+            if exit_status == 0:
+                executed_tasks.append(call.task.name)
             # TODO: handle the non-dedupe case / the same-task-different-args
             # case, wherein one task obj maps to >1 result.
             results[call.task] = result
