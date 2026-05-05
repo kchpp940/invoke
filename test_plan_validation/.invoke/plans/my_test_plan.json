@@ -1,0 +1,55 @@
+{
+  "name": "my_test_plan",
+  "created_at": "2026-05-05T20:04:33.788341",
+  "tasks": [
+    {
+      "name": "hello",
+      "called_as": "hello",
+      "args": [],
+      "kwargs": {},
+      "dependencies": [],
+      "config_snapshot": {
+        "run": "<DataProxy: {'asynchronous': False, 'disown': False, 'dry': False, 'echo': False, 'echo_stdin': None, 'encoding': None, 'env': {}, 'err_stream': None, 'fallback': True, 'hide': None, 'in_stream': None, 'out_stream': None, 'echo_format': '\\x1b[1;37m{command}\\x1b[0m', 'pty': False, 'replace_env': False, 'shell': 'bash', 'warn': False, 'watchers': []}>",
+        "sudo": "<DataProxy: {'password': None, 'prompt': '[sudo] password: ', 'user': None}>",
+        "tasks": "<DataProxy: {'auto_dash_names': True, 'collection_name': 'tasks', 'dedupe': True, 'executor_class': None, 'ignore_unknown_help': False, 'search_root': None}>"
+      }
+    },
+    {
+      "name": "echo",
+      "called_as": "echo",
+      "args": [],
+      "kwargs": {
+        "message": "saved test"
+      },
+      "dependencies": [
+        "hello"
+      ],
+      "config_snapshot": {
+        "run": "<DataProxy: {'asynchronous': False, 'disown': False, 'dry': False, 'echo': False, 'echo_stdin': None, 'encoding': None, 'env': {}, 'err_stream': None, 'fallback': True, 'hide': None, 'in_stream': None, 'out_stream': None, 'echo_format': '\\x1b[1;37m{command}\\x1b[0m', 'pty': False, 'replace_env': False, 'shell': 'bash', 'warn': False, 'watchers': []}>",
+        "sudo": "<DataProxy: {'password': None, 'prompt': '[sudo] password: ', 'user': None}>",
+        "tasks": "<DataProxy: {'auto_dash_names': True, 'collection_name': 'tasks', 'dedupe': True, 'executor_class': None, 'ignore_unknown_help': False, 'search_root': None}>"
+      }
+    }
+  ],
+  "config_sources": {
+    "system": "/etc/invoke.py",
+    "user": "/Users/pkcha/.invoke.py",
+    "project": "/Users/pkcha/invoke/test_plan_validation/invoke.yaml"
+  },
+  "environment": {
+    "PYTHON_VERSION": "3.13.9 | packaged by Anaconda, Inc. | (main, Oct 21 2025, 19:11:29) [Clang 20.1.8 ]",
+    "PLATFORM": "darwin"
+  },
+  "original_args": [
+    "/Users/pkcha/invoke/invoke/__main__.py",
+    "hello",
+    "echo",
+    "--message",
+    "saved test",
+    "--save-plan",
+    "my_test_plan",
+    "--plan-desc",
+    "My first saved execution plan"
+  ],
+  "description": "My first saved execution plan"
+}

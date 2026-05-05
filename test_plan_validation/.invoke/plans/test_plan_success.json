@@ -1,0 +1,41 @@
+{
+  "name": "test_plan_success",
+  "created_at": "2026-05-05T11:39:16.849758+00:00",
+  "tasks": [
+    {
+      "name": "hello",
+      "called_as": "hello",
+      "kwargs": {},
+      "args": []
+    }
+  ],
+  "config_sources": {
+    "user": "/Users/pkcha/.invoke.py",
+    "project": "/Users/pkcha/invoke/test_plan_validation/invoke.py"
+  },
+  "environment": {
+    "PYTHON_VERSION": "3.13.9",
+    "PLATFORM": "macOS-26.4.1-arm64-arm-64bit-Mach-O"
+  },
+  "original_args": [
+    "/Users/pkcha/invoke/invoke/__main__.py",
+    "hello",
+    "--save-plan",
+    "test_plan_success"
+  ],
+  "description": "Saved from CLI execution",
+  "task_profiles": [
+    {
+      "name": "hello",
+      "called_as": "hello",
+      "args": [],
+      "kwargs": {},
+      "start_time": 1777981156.8287702,
+      "end_time": 1777981156.8288121,
+      "exit_status": 0,
+      "duration": 4.1961669921875e-05,
+      "dependencies": [],
+      "error": null
+    }
+  ]
+}
